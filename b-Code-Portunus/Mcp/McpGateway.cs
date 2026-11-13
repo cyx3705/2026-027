@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Net;
 using System.Collections.Concurrent;
 using System.Text;
@@ -258,7 +258,9 @@ public sealed partial class McpGateway : IDisposable
         var policy = Policy;
         var relayOn = ConfirmMode == "host" && policy == "standard";
 
+        var guidance = DianaToolGuidance.Read(_busAccessor());
         return exporter.ExportTools()
+            .Select(guidance.Apply)
             .Where(t => IsToolCallable(t, _catalog, policy, relayOn))
             .ToList();
     }
@@ -1114,6 +1116,7 @@ public sealed partial class McpGateway : IDisposable
             payload["structuredContent"] = new JsonObject { ["data"] = structuredData };
         }
 
+        DianaToolGuidance.Read(bus).Prepend(tool.CommandName, payload);
         return RpcResult(id, payload);
 
         static string Note(string? note, string outcome)

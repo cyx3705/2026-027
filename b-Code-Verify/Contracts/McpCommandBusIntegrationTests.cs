@@ -420,6 +420,65 @@ public sealed class McpCommandBusIntegrationTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Fact]
+    public async Task DianaGuidanceProjectsLiveDescriptionsAndNotesWithoutChangingBusData()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PortunusGuidance-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var registry = new TestRegistrar();
+            var enabled = true;
+            var fail = false;
+            var payload = new { answer = 42 };
+            registry.Register(new CommandDescriptor { Name = "probe.echo", Summary = "original", Readonly = true,
+                Parameters = [new() { Name = "someText", Description = "original parameter", AllowedValues = ["a", "b"] }],
+                Handler = CommandDescriptor.Sync(_ => fail ? CommandResult.Fail("original failure") : CommandResult.Ok("original result", payload)) });
+            registry.Register(new CommandDescriptor { Name = "diana.note.plan", Summary = "internal plan", Readonly = true, HiddenReason = "internal",
+                Handler = CommandDescriptor.Sync(_ => CommandResult.Ok("plan", new { entries = enabled ? new Dictionary<string, object> {
+                    ["probe.*"] = new { notes = new[] { new { id = "n1", text = "class note" } } },
+                    ["probe.echo"] = new { summary = "edited summary", example = "probe.echo someText=a", parameters = new { sometext = "edited parameter" }, notes = new[] { new { id = "n2", text = "tool note" } } }
+                } : new Dictionary<string, object>() })) });
+            var bus = new TestCommandBus(registry);
+            var settings = new MemorySettings();
+            settings.Set(McpSettingKeys.Policy, "standard");
+            using var gateway = new McpGateway(() => bus, new TestCatalog(registry), settings, new NullLog(),
+                new NullAudit(), new PromptGovernanceStore(root, new NullLog()), new HostIdentity("test", "1"));
+            Assert.True(gateway.Start(FreePort()).Success);
+            using var client = CreateClient(gateway.Port);
+            using (var list = await PostRpcAsync(client, 1, "tools/list", new { }))
+            {
+                var tool = Assert.Single(list.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray());
+                Assert.Contains("edited summary", tool.GetProperty("description").GetString());
+                var property = tool.GetProperty("inputSchema").GetProperty("properties").GetProperty("someText");
+                Assert.Equal("edited parameter", property.GetProperty("description").GetString());
+                Assert.Equal(2, property.GetProperty("enum").GetArrayLength());
+            }
+            using (var call = await PostRpcAsync(client, 2, "tools/call", new { name = "probe_echo", arguments = new { someText = "a" } }))
+            {
+                var result = call.RootElement.GetProperty("result");
+                var blocks = result.GetProperty("content").EnumerateArray().ToList();
+                Assert.Equal(2, blocks.Count);
+                Assert.Equal(1, blocks.Count(b => b.GetProperty("text").GetString()!.Contains("class note")));
+                Assert.Contains("tool note", blocks[0].GetProperty("text").GetString());
+                Assert.Equal("original result", blocks[1].GetProperty("text").GetString());
+                Assert.Equal(42, result.GetProperty("structuredContent").GetProperty("data").GetProperty("answer").GetInt32());
+            }
+            Assert.Same(payload, (await bus.InvokeAsync("probe.echo someText=a", "test")).Data);
+            fail = true;
+            using (var call = await PostRpcAsync(client, 3, "tools/call", new { name = "probe_echo", arguments = new { } }))
+            {
+                var result = call.RootElement.GetProperty("result");
+                Assert.True(result.GetProperty("isError").GetBoolean());
+                Assert.Equal("original failure", result.GetProperty("content")[1].GetProperty("text").GetString());
+            }
+            enabled = false;
+            using var reset = await PostRpcAsync(client, 4, "tools/list", new { });
+            Assert.Equal("original", Assert.Single(reset.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray()).GetProperty("description").GetString());
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static void RegisterModuleProbe(
         TestRegistrar registry,
         TestCatalog catalog,
