@@ -935,6 +935,14 @@ public sealed partial class McpGateway : IDisposable
         if (result.Success && (tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase)
             || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)))
             result = CommandResult.Ok(result.Message);
+        // REQ-PORTUNUS-CONTEXT-003：中继目录只给名称，省去简介与整份 Data 的重复副本。
+        if (result.Success && tool.CommandName.Equals("diana.relay.list", StringComparison.OrdinalIgnoreCase))
+        {
+            var data = JsonSerializer.SerializeToElement(result.Data, DataJson);
+            var names = data.GetProperty("Tools").EnumerateArray()
+                .Select(item => item.GetProperty("Name").GetString());
+            result = CommandResult.Ok(string.Join("\n", names));
+        }
         _lastCall = $"{tool.ToolName} → {(result.Success ? "成功" : "失败")}";
         audit(tool.ToolName, argsText, Note(relayNote, result.Success ? "成功" : "失败"));
 

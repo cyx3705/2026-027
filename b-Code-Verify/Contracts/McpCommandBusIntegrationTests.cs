@@ -241,6 +241,13 @@ public sealed class McpCommandBusIntegrationTests
                 Name = "diana.map.find", Summary = "功能与参数", Readonly = true,
                 Handler = CommandDescriptor.Sync(_ => CommandResult.Ok(message, fullData)),
             });
+            var listData = new { Count = 368, Tools = Enumerable.Range(1, 368)
+                .Select(i => new { Name = $"probe_tool_{i}", Description = new string('中', 100) }).ToArray() };
+            registry.Register(new CommandDescriptor
+            {
+                Name = "diana.relay.list", Summary = "工具目录", Readonly = true,
+                Handler = CommandDescriptor.Sync(_ => CommandResult.Ok("旧目录说明和名称", listData)),
+            });
             var settings = new MemorySettings();
             settings.Set(McpSettingKeys.Policy, "standard");
             var bus = new TestCommandBus(registry);
@@ -271,6 +278,13 @@ public sealed class McpCommandBusIntegrationTests
             Assert.Same(fullData, (await bus.InvokeAsync("janus.proj.list", "module:test")).Data);
             using var discovered = await PostRpcAsync(client, 7, "tools/call", new { name = "diana_map_find", arguments = new { } });
             Assert.Equal(result.GetRawText(), discovered.RootElement.GetProperty("result").GetRawText());
+            using var listed = await PostRpcAsync(client, 8, "tools/call", new { name = "diana_relay_list", arguments = new { } });
+            var listResult = listed.RootElement.GetProperty("result");
+            var listText = Assert.Single(listResult.GetProperty("content").EnumerateArray()).GetProperty("text").GetString()!;
+            Assert.Equal(string.Join("\n", listData.Tools.Select(item => item.Name)), listText);
+            Assert.False(listResult.TryGetProperty("structuredContent", out _));
+            Assert.True(Encoding.UTF8.GetByteCount(listResult.GetRawText()) < 6500);
+            Assert.Same(listData, (await bus.InvokeAsync("diana.relay.list", "module:test")).Data);
             fail = true;
             using var failed = await PostRpcAsync(client, 3, "tools/call", new { name = "diana_relay_call", arguments = new { } });
             Assert.True(failed.RootElement.GetProperty("result").GetProperty("isError").GetBoolean());
