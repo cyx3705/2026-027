@@ -341,6 +341,10 @@ public sealed class McpCommandBusIntegrationTests
                 ("aurora.scene.list", "重复场景列表", new[] { new { id = "scene", title = "场景", source = "module", active = true, hidden = false, uses = 2 } }, "完成", true),
                 ("strenua.quick.list", "重复状态", new[] { new { id = "probe", state = "就绪", result = "多行\n结果😀" } }, "完成", true),
                 ("vulcan.command.show", "重复详情", new { command = new { commandName = "probe.read", parameters = new[] { "arg" }, annotations = new { ui = "page" } }, parameters = new[] { "arg" }, annotations = new { ui = "page" } }, "完成", true),
+                ("norma.formula.list", "共2条", new[] {
+                    new { id = "formula.list", command = "norma.formula.list", title = "测试|目录😀", topic = "工具", source = "完整出处和长公式" },
+                    new { id = "hidden.read", command = "hidden.read", title = "不应出现", topic = "隐藏", source = "内部出处" } },
+                    "| 指令 | 名称 | 类别 |\n| --- | --- | --- |\n| norma.formula.list | 测试\\|目录😀 | 工具 |\n详情：norma.formula.show id=<指令去掉 norma. 前缀>", false),
                 ("sample.object.read", "完整数据见结构化字段", new { nested = new { value = "中文😀" }, count = 64 }, "完整数据见结构化字段", true),
                 ("sample.array.read", "数组", new[] { 1, 2, 3 }, "数组", true),
                 ("sample.string.read", "完整文本😀", "完整文本😀", "完成，数据见 structuredContent.data", true),

@@ -931,6 +931,32 @@ public sealed partial class McpGateway : IDisposable
             var table = CompactCommandList.Render(result.Data, visibleNames, overview: !filtered);
             result = table == null ? CommandResult.Fail("宿主指令目录格式无效") : CommandResult.Ok(table);
         }
+        // REQ-PORTUNUS-CONTEXT-007：公式目录只用于选能力，出处与公式全文按单条详情取。
+        if (result.Success && tool.CommandName.Equals("norma.formula.list", StringComparison.OrdinalIgnoreCase))
+        {
+            var rows = JsonSerializer.SerializeToElement(result.Data, DataJson);
+            var visible = VisibleTools().Select(item => item.CommandName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var text = new StringBuilder("| 指令 | 名称 | 类别 |\n| --- | --- | --- |");
+            var valid = rows.ValueKind == JsonValueKind.Array;
+            if (valid)
+            {
+                foreach (var row in rows.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("command", out var command)
+                        || command.ValueKind != JsonValueKind.String || !row.TryGetProperty("title", out var title)
+                        || title.ValueKind != JsonValueKind.String || !row.TryGetProperty("topic", out var topic)
+                        || topic.ValueKind != JsonValueKind.String)
+                    { valid = false; break; }
+                    if (visible.Contains(command.GetString()!))
+                        text.Append('\n').Append("| ").Append(Cell(command.GetString()!)).Append(" | ")
+                            .Append(Cell(title.GetString()!)).Append(" | ").Append(Cell(topic.GetString()!)).Append(" |");
+                }
+            }
+            result = valid ? CommandResult.Ok(text.Append("\n详情：norma.formula.show id=<指令去掉 norma. 前缀>").ToString())
+                : CommandResult.Fail("公式目录格式无效");
+
+            static string Cell(string value) => value.Replace("\\", "\\\\").Replace("|", "\\|").Replace("\r", "").Replace("\n", "<br>");
+        }
         // REQ-PORTUNUS-CONTEXT-002：项目列表给 AI 只需人读正文；总线 Data 保持完整。
         if (result.Success && (tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase)
             || tool.CommandName.Equals("janus.proj.metas", StringComparison.OrdinalIgnoreCase)
