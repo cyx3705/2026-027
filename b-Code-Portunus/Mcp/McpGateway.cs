@@ -958,7 +958,7 @@ public sealed partial class McpGateway : IDisposable
         }
         // REQ-PORTUNUS-CONTEXT-006：这些正文是 Data 的完整列表/说明，不再重述一遍。
         if (result.Success && result.Data != null && new[]
-            { "vulcan.command.show", "vulcan.cli.list", "vulcan.cli.show", "vulcan.host.info", "strenua.quick.list" }
+            { "vulcan.command.show", "vulcan.cli.list", "vulcan.cli.show", "vulcan.host.info", "strenua.quick.list", "aurora.component.list", "aurora.scene.list" }
             .Contains(tool.CommandName, StringComparer.OrdinalIgnoreCase))
         {
             if (tool.CommandName.Equals("vulcan.command.show", StringComparison.OrdinalIgnoreCase))
