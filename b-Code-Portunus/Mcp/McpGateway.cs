@@ -735,7 +735,7 @@ public sealed partial class McpGateway : IDisposable
                 }
 
                 _log.Info("mcp", $"中继确认:宿主批准 {tool.ToolName},执行中");
-                return await ExecuteToolAsync(session, id, bus, tool, commandText, argsText,
+                return await ExecuteToolAsync(session, id, bus, tool, commandText, argsText, arguments,
                     preApproved: true, relayNote: "远程确认通过", audit: Audit).ConfigureAwait(false);
             }
 
@@ -751,7 +751,7 @@ public sealed partial class McpGateway : IDisposable
                     isError: true));
             }
 
-            return await ExecuteToolAsync(session, id, bus, tool, commandText, argsText,
+            return await ExecuteToolAsync(session, id, bus, tool, commandText, argsText, arguments,
                 preApproved: false, relayNote: null, audit: Audit).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -890,6 +890,7 @@ public sealed partial class McpGateway : IDisposable
     /// <summary>组装指令经总线执行并映射为 MCP 结果;preApproved=true 时置确认预批准域(CX-03)。</summary>
     private async Task<JsonObject> ExecuteToolAsync(
         ClientSession session, JsonNode? id, ICommandBus bus, McpToolInfo tool, string commandText, string argsText,
+        JsonElement? arguments,
         bool preApproved, string? relayNote, Action<string, string, string> audit)
     {
         var timeoutSeconds = int.TryParse(
@@ -920,11 +921,67 @@ public sealed partial class McpGateway : IDisposable
         var result = await execTask.ConfigureAwait(false);
         if (result.Success && CompactCommandList.Is(tool.CommandName))
         {
-            var table = CompactCommandList.Render(result.Data);
+            var visibleNames = VisibleTools().Select(item => item.CommandName)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var filtered = arguments is { ValueKind: JsonValueKind.Object } args
+                && new[] { "domain", "class", "filter" }.Any(key =>
+                    args.EnumerateObject().Any(pair => pair.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
+                        && pair.Value.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(pair.Value.GetString())));
+            var table = CompactCommandList.Render(result.Data, visibleNames, overview: !filtered);
             result = table == null ? CommandResult.Fail("宿主指令目录格式无效") : CommandResult.Ok(table);
         }
+        // REQ-PORTUNUS-CONTEXT-002：项目列表给 AI 只需人读正文；总线 Data 保持完整。
+        if (result.Success && tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase))
+            result = CommandResult.Ok(result.Message);
         _lastCall = $"{tool.ToolName} → {(result.Success ? "成功" : "失败")}";
         audit(tool.ToolName, argsText, Note(relayNote, result.Success ? "成功" : "失败"));
+
+        // Diana 的总线合同仍是 { Tool, Result }，MCP 边界直接透传内层 result。
+        // 图片、资源、structuredContent、_meta 和 isError 都不重新编码成文字。
+        if (result.Success && tool.CommandName.Equals("diana.relay.call", StringComparison.OrdinalIgnoreCase)
+            && result.Data != null)
+        {
+            var envelope = JsonSerializer.SerializeToNode(result.Data, DataJson) as JsonObject;
+            var inner = envelope?.FirstOrDefault(pair => pair.Key.Equals("result", StringComparison.OrdinalIgnoreCase)).Value;
+            if (inner is JsonValue textResult && textResult.TryGetValue<string>(out var body))
+                return RpcResult(id, ToolText(body, isError: false));
+            if (inner is JsonObject payloadResult)
+            {
+                JsonObject? forwarded = null;
+                if (payloadResult["content"] is JsonArray || payloadResult["structuredContent"] is JsonObject)
+                    forwarded = (JsonObject)payloadResult.DeepClone();
+                else if (payloadResult.ContainsKey("data"))
+                {
+                    // Diana 3.6 已把目标结构化结果解为 { data }，正文放在 Message。
+                    forwarded = ToolText(result.Message, isError: false);
+                    forwarded["structuredContent"] = payloadResult.DeepClone();
+                }
+                if (forwarded != null)
+                {
+                    // 目标的旧式 JSON 文本若与 structuredContent.data 完全相同，只留结构化的一份。
+                    if (forwarded["content"] is JsonArray blocks
+                        && forwarded["structuredContent"] is JsonObject structured
+                        && structured.ContainsKey("data"))
+                    {
+                        for (var index = blocks.Count - 1; index >= 0; index--)
+                        {
+                            if (blocks[index] is not JsonObject block || block["type"]?.GetValue<string>() != "text"
+                                || block["text"] is not JsonValue value || !value.TryGetValue<string>(out var json))
+                                continue;
+                            try
+                            {
+                                if (JsonNode.DeepEquals(JsonNode.Parse(json), structured["data"]))
+                                    blocks.RemoveAt(index);
+                            }
+                            catch (JsonException) { /* 普通人读正文保留。 */ }
+                        }
+                    }
+                    return RpcResult(id, forwarded);
+                }
+            }
+            return RpcResult(id, ToolText("中继返回的 MCP result 格式无效", isError: true));
+        }
 
         // HistoryVulcan 0.5.0:保留既有文本块以兼容旧客户端,并加发 structuredContent.data。
         // 结构化字段从同一份 legacyJson 派生,确保新旧载荷语义一致。

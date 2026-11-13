@@ -149,6 +149,7 @@ public sealed class McpCommandBusIntegrationTests
             var summary = new string('中', 29) + "😀更多内容|下一行\n结束";
             var fullRows = JsonSerializer.SerializeToElement(new[] {
                 new { commandName = "probe.data.read", summary, parameters = new[] { "private-details" }, source = "module" },
+                new { commandName = "probe.ui.open", summary = "隐藏界面", parameters = new[] { "hidden-details" }, source = "module" },
             });
             registry.Register(new CommandDescriptor
             {
@@ -159,6 +160,11 @@ public sealed class McpCommandBusIntegrationTests
                     filter = ctx.GetString("filter");
                     return CommandResult.Ok("旧长正文 private-details", fullRows);
                 }),
+            });
+            registry.Register(new CommandDescriptor
+            {
+                Name = "probe.ui.open", Summary = "隐藏界面", Readonly = true, HiddenReason = "只供界面",
+                Handler = CommandDescriptor.Sync(_ => CommandResult.Ok()),
             });
             registry.Register(new CommandDescriptor
             {
@@ -177,6 +183,7 @@ public sealed class McpCommandBusIntegrationTests
                 .Single(tool => tool.GetProperty("name").GetString() == "vulcan_command_list")
                 .GetProperty("description").GetString()!;
             Assert.Contains("probe=读取项目资料", description, StringComparison.Ordinal);
+            Assert.DoesNotContain("隐藏界面", description, StringComparison.Ordinal);
             using var response = await PostRpcAsync(client, 2, "tools/call",
                 new { name = "vulcan_command_list", arguments = new { filter = "probe" } });
             var result = response.RootElement.GetProperty("result");
@@ -186,7 +193,15 @@ public sealed class McpCommandBusIntegrationTests
             var table = block.GetProperty("text").GetString()!;
             Assert.Contains("| probe.data.read | " + new string('中', 29) + "… |", table, StringComparison.Ordinal);
             Assert.DoesNotContain("private-details", table, StringComparison.Ordinal);
+            Assert.DoesNotContain("probe.ui.open", table, StringComparison.Ordinal);
             Assert.False(result.TryGetProperty("structuredContent", out _));
+            using var overview = await PostRpcAsync(client, 4, "tools/call",
+                new { name = "vulcan_command_list", arguments = new { } });
+            var overviewBlock = Assert.Single(overview.RootElement.GetProperty("result").GetProperty("content").EnumerateArray());
+            var overviewText = overviewBlock.GetProperty("text").GetString()!;
+            Assert.Contains("probe (1): data(1)", overviewText, StringComparison.Ordinal);
+            Assert.DoesNotContain("probe.data.read", overviewText, StringComparison.Ordinal);
+            Assert.DoesNotContain("ui(", overviewText, StringComparison.Ordinal);
             var direct = await bus.InvokeAsync("vulcan.command.list", "module:catalog");
             Assert.Equal(fullRows.GetRawText(), Assert.IsType<JsonElement>(direct.Data).GetRawText());
             registry.Register(new CommandDescriptor
@@ -199,6 +214,86 @@ public sealed class McpCommandBusIntegrationTests
                 .Single(tool => tool.GetProperty("name").GetString() == "vulcan_command_list")
                 .GetProperty("description").GetString()!;
             Assert.Contains("fresh=打开工作区", freshDescription, StringComparison.Ordinal);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    // REQ-PORTUNUS-CONTEXT-002：真实 HTTP 调用跨过两层 MCP 时不再复制内层回执。
+    [Fact]
+    public async Task ProjectListAndRelaySendOneHumanListWhileBusKeepsData()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "CompactReplies", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var registry = new TestRegistrar();
+            var catalog = new TestCatalog(registry);
+            var fullData = new { projects = Enumerable.Range(1, 64).Select(i => new { name = $"project-{i}", details = new string('x', 400) }).ToArray() };
+            var message = string.Join("\n", Enumerable.Range(1, 64).Select(i => $"project-{i}"));
+            var fail = false;
+            registry.Register(new CommandDescriptor
+            {
+                Name = "janus.proj.list", Summary = "列出项目", Readonly = true,
+                Handler = CommandDescriptor.Sync(_ => fail ? CommandResult.Fail("项目读取失败") : CommandResult.Ok(message, fullData)),
+            });
+            var settings = new MemorySettings();
+            settings.Set(McpSettingKeys.Policy, "standard");
+            var bus = new TestCommandBus(registry);
+            using var gateway = new McpGateway(() => bus, catalog, settings, new NullLog(),
+                new NullAudit(), new PromptGovernanceStore(root, new NullLog()), new HostIdentity("test", "1"));
+            Assert.True(gateway.Start(FreePort()).Success);
+            using var client = CreateClient(gateway.Port);
+            JsonElement? richReply = null;
+            registry.Register(new CommandDescriptor
+            {
+                Name = "diana.relay.call", Summary = "中继调用",
+                Handler = async _ =>
+                {
+                    if (richReply is { } richPayload)
+                        return CommandResult.Ok("rich", new { Tool = "rich", Result = richPayload });
+                    using var inner = await PostRpcAsync(client, 10, "tools/call",
+                        new { name = "janus_proj_list", arguments = new { } });
+                    return CommandResult.Ok("janus_proj_list", new { Tool = "janus_proj_list", Result = inner.RootElement.GetProperty("result").Clone() });
+                },
+            });
+            using var direct = await PostRpcAsync(client, 1, "tools/call", new { name = "janus_proj_list", arguments = new { } });
+            using var relayed = await PostRpcAsync(client, 2, "tools/call", new { name = "diana_relay_call", arguments = new { } });
+            var result = direct.RootElement.GetProperty("result");
+            Assert.Equal(result.GetRawText(), relayed.RootElement.GetProperty("result").GetRawText());
+            Assert.Equal(message, Assert.Single(result.GetProperty("content").EnumerateArray()).GetProperty("text").GetString());
+            Assert.False(result.TryGetProperty("structuredContent", out _));
+            Assert.True(Encoding.UTF8.GetByteCount(result.GetRawText()) < 2048);
+            Assert.Same(fullData, (await bus.InvokeAsync("janus.proj.list", "module:test")).Data);
+            fail = true;
+            using var failed = await PostRpcAsync(client, 3, "tools/call", new { name = "diana_relay_call", arguments = new { } });
+            Assert.True(failed.RootElement.GetProperty("result").GetProperty("isError").GetBoolean());
+            Assert.Contains("项目读取失败", failed.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString());
+
+            // 不得为了精简丢失多模态、资源、结构化字段或扩展元数据。
+            var richResult = JsonSerializer.SerializeToElement(new {
+                content = new object[] { new { type = "image", data = "cG5n", mimeType = "image/png" },
+                    new { type = "resource_link", uri = "https://example.com/report", name = "report" },
+                    new { type = "text", text = "{ \"count\" : 64 }" } },
+                structuredContent = new { data = new { count = 64 } },
+                _meta = new { custom = "kept" }, isError = false,
+            });
+            richReply = richResult;
+            using var rich = await PostRpcAsync(client, 4, "tools/call", new { name = "diana_relay_call", arguments = new { } });
+            var richPayloadResult = rich.RootElement.GetProperty("result");
+            Assert.Equal(2, richPayloadResult.GetProperty("content").GetArrayLength());
+            Assert.Equal("image", richPayloadResult.GetProperty("content")[0].GetProperty("type").GetString());
+            Assert.Equal("resource_link", richPayloadResult.GetProperty("content")[1].GetProperty("type").GetString());
+            Assert.Equal(64, richPayloadResult.GetProperty("structuredContent").GetProperty("data").GetProperty("count").GetInt32());
+            Assert.Equal("kept", richPayloadResult.GetProperty("_meta").GetProperty("custom").GetString());
+
+            richReply = JsonSerializer.SerializeToElement(new { data = fullData });
+            using var unpacked = await PostRpcAsync(client, 5, "tools/call", new { name = "diana_relay_call", arguments = new { } });
+            var unpackedResult = unpacked.RootElement.GetProperty("result");
+            Assert.Single(unpackedResult.GetProperty("content").EnumerateArray());
+            Assert.Equal(64, unpackedResult.GetProperty("structuredContent").GetProperty("data").GetProperty("projects").GetArrayLength());
+            richReply = JsonSerializer.SerializeToElement(message);
+            using var textOnly = await PostRpcAsync(client, 6, "tools/call", new { name = "diana_relay_call", arguments = new { } });
+            Assert.Equal(result.GetRawText(), textOnly.RootElement.GetProperty("result").GetRawText());
         }
         finally { Directory.Delete(root, recursive: true); }
     }

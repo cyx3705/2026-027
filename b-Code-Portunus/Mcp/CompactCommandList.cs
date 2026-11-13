@@ -13,8 +13,9 @@ internal static class CompactCommandList
     internal static string Describe(IReadOnlyList<CatalogCommand> commands)
     {
         const int budget = 2048;
-        var text = new StringBuilder("列出指令名和短简介，可按域筛选。模块速览：");
-        var domains = commands.GroupBy(command => command.Name.Split('.')[0], StringComparer.OrdinalIgnoreCase)
+        var text = new StringBuilder("无筛选时列域与分类计数；按 domain/class/filter 筛选可见指令短目录。模块速览：");
+        var domains = commands.Where(command => string.IsNullOrWhiteSpace(command.HiddenReason))
+            .GroupBy(command => command.Name.Split('.')[0], StringComparer.OrdinalIgnoreCase)
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase);
         foreach (var domain in domains)
         {
@@ -35,11 +36,12 @@ internal static class CompactCommandList
         return text.ToString().TrimEnd('；');
     }
 
-    internal static string? Render(object? data)
+    internal static string? Render(object? data, ISet<string> visibleNames, bool overview)
     {
         if (data is not JsonElement { ValueKind: JsonValueKind.Array } rows)
             return null;
         var text = new StringBuilder("| 指令 | 简介 |\n| --- | --- |");
+        var visible = new List<(string Name, string Summary)>();
         foreach (var row in rows.EnumerateArray())
         {
             if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("commandName", out var name)
@@ -47,8 +49,25 @@ internal static class CompactCommandList
                 return null;
             var summary = row.TryGetProperty("summary", out var value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString()! : "";
-            text.Append("\n| ").Append(Cell(name.GetString()!)).Append(" | ")
-                .Append(Shorten(Cell(summary))).Append(" |");
+            if (!visibleNames.Contains(name.GetString()!))
+                continue;
+            visible.Add((name.GetString()!, summary));
+        }
+        if (overview)
+        {
+            var catalog = new StringBuilder("可见指令域（按 domain/class/filter 筛选查看短目录；完整用法见 diana.docs.read）：");
+            foreach (var domain in visible.GroupBy(row => row.Name.Split('.')[0]).OrderBy(group => group.Key, StringComparer.Ordinal))
+            {
+                catalog.Append("\n- ").Append(domain.Key).Append(" (").Append(domain.Count()).Append("): ");
+                catalog.Append(string.Join("  ", domain.GroupBy(row => row.Name.Split('.') is { Length: >= 3 } parts ? parts[1] : "(直接方法)")
+                    .OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => $"{group.Key}({group.Count()})")));
+            }
+            return catalog.ToString();
+        }
+        foreach (var row in visible)
+        {
+            text.Append("\n| ").Append(Cell(row.Name)).Append(" | ")
+                .Append(Shorten(Cell(row.Summary))).Append(" |");
         }
         return text.ToString();
     }
