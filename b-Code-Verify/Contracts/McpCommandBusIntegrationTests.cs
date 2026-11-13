@@ -332,6 +332,10 @@ public sealed class McpCommandBusIntegrationTests
             var fail = false;
             var cases = new (string Name, string Message, object Data, string ExpectedText, bool Structured)[]
             {
+                ("sample.object.read", "完整数据见结构化字段", new { nested = new { value = "中文😀" }, count = 64 }, "完整数据见结构化字段", true),
+                ("sample.array.read", "数组", new[] { 1, 2, 3 }, "数组", true),
+                ("sample.string.read", "完整文本😀", "完整文本😀", "完成，数据见 structuredContent.data", true),
+                ("sample.json.read", "{ \"count\": 64 }", new { count = 64 }, "完成，数据见 structuredContent.data", true),
                 ("diana.docs.catalog", "- norma  basic(7)", new { domains = new[] { "norma" } }, "- norma  basic(7)", false),
                 ("diana.docs.read", "已读取说明书，正文见 data.manual", new { manual = "## norma\n完整参数、默认值和示例😀" },
                     "## norma\n完整参数、默认值和示例😀", false),

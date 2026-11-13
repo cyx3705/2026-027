@@ -1002,8 +1002,7 @@ public sealed partial class McpGateway : IDisposable
             return RpcResult(id, ToolText("中继返回的 MCP result 格式无效", isError: true));
         }
 
-        // HistoryVulcan 0.5.0:保留既有文本块以兼容旧客户端,并加发 structuredContent.data。
-        // 结构化字段从同一份 legacyJson 派生,确保新旧载荷语义一致。
+        // REQ-PORTUNUS-CONTEXT-005：所有工具只发送一份结构化 Data，不再附 JSON 文本副本。
         var content = new JsonArray
         {
             new JsonObject { ["type"] = "text", ["text"] = result.Message },
@@ -1013,12 +1012,20 @@ public sealed partial class McpGateway : IDisposable
         {
             try
             {
-                var legacyJson = JsonSerializer.Serialize(result.Data, DataJson);
-                // 发现 Schema 和体积排行只发一份 structuredContent，不再附相同 JSON 文本。
-                if (!tool.CommandName.Equals("diana.relay.find", StringComparison.OrdinalIgnoreCase)
-                    && !tool.CommandName.Equals("diana.context.top", StringComparison.OrdinalIgnoreCase))
-                    content.Add(new JsonObject { ["type"] = "text", ["text"] = legacyJson });
-                structuredData = JsonNode.Parse(legacyJson);
+                structuredData = JsonSerializer.SerializeToNode(result.Data, DataJson);
+                // 某些处理器直接把完整 JSON 当 Message，避免它与 Data 再重复一次。
+                if (structuredData != null)
+                {
+                    var duplicate = structuredData is JsonValue value
+                        && value.TryGetValue<string>(out var text) && text == result.Message;
+                    if (!duplicate)
+                    {
+                        try { duplicate = JsonNode.DeepEquals(JsonNode.Parse(result.Message), structuredData); }
+                        catch (JsonException) { /* 普通人读正文保留。 */ }
+                    }
+                    if (duplicate)
+                        content[0]!["text"] = "完成，数据见 structuredContent.data";
+                }
             }
             catch (Exception)
             {
