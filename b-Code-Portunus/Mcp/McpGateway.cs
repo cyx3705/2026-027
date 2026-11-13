@@ -932,7 +932,8 @@ public sealed partial class McpGateway : IDisposable
             result = table == null ? CommandResult.Fail("宿主指令目录格式无效") : CommandResult.Ok(table);
         }
         // REQ-PORTUNUS-CONTEXT-002：项目列表给 AI 只需人读正文；总线 Data 保持完整。
-        if (result.Success && tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase))
+        if (result.Success && (tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase)
+            || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)))
             result = CommandResult.Ok(result.Message);
         _lastCall = $"{tool.ToolName} → {(result.Success ? "成功" : "失败")}";
         audit(tool.ToolName, argsText, Note(relayNote, result.Success ? "成功" : "失败"));

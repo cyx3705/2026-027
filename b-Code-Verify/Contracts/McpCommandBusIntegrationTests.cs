@@ -236,6 +236,11 @@ public sealed class McpCommandBusIntegrationTests
                 Name = "janus.proj.list", Summary = "列出项目", Readonly = true,
                 Handler = CommandDescriptor.Sync(_ => fail ? CommandResult.Fail("项目读取失败") : CommandResult.Ok(message, fullData)),
             });
+            registry.Register(new CommandDescriptor
+            {
+                Name = "diana.map.find", Summary = "功能与参数", Readonly = true,
+                Handler = CommandDescriptor.Sync(_ => CommandResult.Ok(message, fullData)),
+            });
             var settings = new MemorySettings();
             settings.Set(McpSettingKeys.Policy, "standard");
             var bus = new TestCommandBus(registry);
@@ -264,6 +269,8 @@ public sealed class McpCommandBusIntegrationTests
             Assert.False(result.TryGetProperty("structuredContent", out _));
             Assert.True(Encoding.UTF8.GetByteCount(result.GetRawText()) < 2048);
             Assert.Same(fullData, (await bus.InvokeAsync("janus.proj.list", "module:test")).Data);
+            using var discovered = await PostRpcAsync(client, 7, "tools/call", new { name = "diana_map_find", arguments = new { } });
+            Assert.Equal(result.GetRawText(), discovered.RootElement.GetProperty("result").GetRawText());
             fail = true;
             using var failed = await PostRpcAsync(client, 3, "tools/call", new { name = "diana_relay_call", arguments = new { } });
             Assert.True(failed.RootElement.GetProperty("result").GetProperty("isError").GetBoolean());
