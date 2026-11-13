@@ -257,6 +257,9 @@ public static class McpExposurePolicy
             return descriptor.HiddenReason;
 
         var name = descriptor.Name;
+        // REQ-PORTUNUS-CONTEXT-006：旧宿主尚未切换时也不再提供已退役的全量帮助。
+        if (name.Equals("vulcan.command.help", StringComparison.OrdinalIgnoreCase))
+            return "retired-command";
         if (name.StartsWith("portunus.mcp.", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("vulcan.mcp.", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("vulcan.module.", StringComparison.OrdinalIgnoreCase)

@@ -332,6 +332,13 @@ public sealed class McpCommandBusIntegrationTests
             var fail = false;
             var cases = new (string Name, string Message, object Data, string ExpectedText, bool Structured)[]
             {
+                ("janus.proj.metas", "完整元目录", new[] { new { MetaName = "z-示例" } }, "完整元目录", false),
+                ("janus.proj.tree", "完整继承树", new { BranchName = "root", Children = new[] { "child" } }, "完整继承树", false),
+                ("vulcan.cli.list", "重复目录", new[] { new { name = "probe.read", mode = "offline", approval = "none" } }, "完成", true),
+                ("vulcan.cli.show", "重复说明", new { name = "probe.read", parameters = new[] { "arg" } }, "完成", true),
+                ("vulcan.host.info", "重复路径", new { version = "8", libraryRoot = "library" }, "完成", true),
+                ("strenua.quick.list", "重复状态", new[] { new { id = "probe", state = "就绪", result = "多行\n结果😀" } }, "完成", true),
+                ("vulcan.command.show", "重复详情", new { command = new { commandName = "probe.read", parameters = new[] { "arg" }, annotations = new { ui = "page" } }, parameters = new[] { "arg" }, annotations = new { ui = "page" } }, "完成", true),
                 ("sample.object.read", "完整数据见结构化字段", new { nested = new { value = "中文😀" }, count = 64 }, "完整数据见结构化字段", true),
                 ("sample.array.read", "数组", new[] { 1, 2, 3 }, "数组", true),
                 ("sample.string.read", "完整文本😀", "完整文本😀", "完成，数据见 structuredContent.data", true),
@@ -366,7 +373,9 @@ public sealed class McpCommandBusIntegrationTests
                 Assert.Equal(item.ExpectedText, Assert.Single(result.GetProperty("content").EnumerateArray()).GetProperty("text").GetString());
                 Assert.Equal(item.Structured, result.TryGetProperty("structuredContent", out var structured));
                 if (item.Structured)
-                    Assert.Equal(JsonSerializer.Serialize(item.Data), structured.GetProperty("data").GetRawText());
+                    Assert.Equal(item.Name == "vulcan.command.show"
+                        ? JsonSerializer.SerializeToElement(item.Data).GetProperty("command").GetRawText()
+                        : JsonSerializer.Serialize(item.Data), structured.GetProperty("data").GetRawText());
                 Assert.Same(item.Data, (await bus.InvokeAsync(item.Name, "module:test")).Data);
             }
             fail = true;

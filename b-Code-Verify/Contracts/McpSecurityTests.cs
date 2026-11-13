@@ -25,6 +25,27 @@ public sealed class McpSecurityTests
     /// 留下来的是真正在生产里起作用的那条：危险与否 × 中继开关。
     /// </remarks>
     [Fact]
+    public async Task RetiredHelpIsNeverListedOrExecutedOnOlderHosts()
+    {
+        var executions = new List<string>();
+        var registry = new TestRegistrar();
+        registry.Register(Probe("vulcan.command.help", executions, readOnly: true));
+        registry.Register(Probe("probe.readable", executions, readOnly: true));
+        var settings = new MemorySettings();
+        settings.Set(McpSettingKeys.Policy, "standard");
+        settings.Set(McpSettingKeys.Confirm, "host");
+        await WithGatewayAsync(new TestCommandBus(registry), settings, new CaptureAudit(), null, async client =>
+        {
+            using var listed = await PostRpcAsync(client, 1, "tools/list", new { _meta = new Dictionary<string, bool> { ["historyvulcan/fullCatalog"] = true } });
+            Assert.DoesNotContain("vulcan_command_help", listed.RootElement.GetProperty("result").GetProperty("tools")
+                .EnumerateArray().Select(tool => tool.GetProperty("name").GetString()));
+            using var called = await CallToolAsync(client, 2, "vulcan_command_help", new { });
+            Assert.Equal(-32602, called.RootElement.GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Empty(executions);
+        });
+    }
+
+    [Fact]
     public async Task DangerousToolsAreCallableOnlyWhileTheHostConfirmRelayIsOn()
     {
         var executions = new List<string>();

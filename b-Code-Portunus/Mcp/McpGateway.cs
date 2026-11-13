@@ -933,9 +933,27 @@ public sealed partial class McpGateway : IDisposable
         }
         // REQ-PORTUNUS-CONTEXT-002：项目列表给 AI 只需人读正文；总线 Data 保持完整。
         if (result.Success && (tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase)
+            || tool.CommandName.Equals("janus.proj.metas", StringComparison.OrdinalIgnoreCase)
+            || tool.CommandName.Equals("janus.proj.tree", StringComparison.OrdinalIgnoreCase)
             || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)
             || tool.CommandName.Equals("diana.docs.catalog", StringComparison.OrdinalIgnoreCase)))
             result = CommandResult.Ok(result.Message);
+        // REQ-PORTUNUS-CONTEXT-006：这些正文是 Data 的完整列表/说明，不再重述一遍。
+        if (result.Success && result.Data != null && new[]
+            { "vulcan.command.show", "vulcan.cli.list", "vulcan.cli.show", "vulcan.host.info", "strenua.quick.list" }
+            .Contains(tool.CommandName, StringComparer.OrdinalIgnoreCase))
+        {
+            if (tool.CommandName.Equals("vulcan.command.show", StringComparison.OrdinalIgnoreCase))
+            {
+                // command 本身已有 parameters/annotations，去掉外层同名副本。
+                var data = JsonSerializer.SerializeToElement(result.Data, DataJson);
+                result = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("command", out var command)
+                    ? CommandResult.Ok("完成", command.Clone())
+                    : CommandResult.Fail("指令详情缺少 command 记录");
+            }
+            else
+                result = CommandResult.Ok("完成", result.Data);
+        }
         // REQ-PORTUNUS-CONTEXT-004：说明书正文是 manual；Message 只是读取状态。
         if (result.Success && tool.CommandName.Equals("diana.docs.read", StringComparison.OrdinalIgnoreCase))
         {
