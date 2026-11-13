@@ -933,8 +933,18 @@ public sealed partial class McpGateway : IDisposable
         }
         // REQ-PORTUNUS-CONTEXT-002：项目列表给 AI 只需人读正文；总线 Data 保持完整。
         if (result.Success && (tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase)
-            || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)))
+            || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)
+            || tool.CommandName.Equals("diana.docs.catalog", StringComparison.OrdinalIgnoreCase)))
             result = CommandResult.Ok(result.Message);
+        // REQ-PORTUNUS-CONTEXT-004：说明书正文是 manual；Message 只是读取状态。
+        if (result.Success && tool.CommandName.Equals("diana.docs.read", StringComparison.OrdinalIgnoreCase))
+        {
+            var data = JsonSerializer.SerializeToElement(result.Data, DataJson);
+            result = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("manual", out var manual)
+                && manual.ValueKind == JsonValueKind.String
+                ? CommandResult.Ok(manual.GetString()!)
+                : CommandResult.Fail("指令说明书缺少 manual 正文");
+        }
         // REQ-PORTUNUS-CONTEXT-003：中继目录只给名称，省去简介与整份 Data 的重复副本。
         if (result.Success && tool.CommandName.Equals("diana.relay.list", StringComparison.OrdinalIgnoreCase))
         {
@@ -1004,7 +1014,10 @@ public sealed partial class McpGateway : IDisposable
             try
             {
                 var legacyJson = JsonSerializer.Serialize(result.Data, DataJson);
-                content.Add(new JsonObject { ["type"] = "text", ["text"] = legacyJson });
+                // 发现 Schema 和体积排行只发一份 structuredContent，不再附相同 JSON 文本。
+                if (!tool.CommandName.Equals("diana.relay.find", StringComparison.OrdinalIgnoreCase)
+                    && !tool.CommandName.Equals("diana.context.top", StringComparison.OrdinalIgnoreCase))
+                    content.Add(new JsonObject { ["type"] = "text", ["text"] = legacyJson });
                 structuredData = JsonNode.Parse(legacyJson);
             }
             catch (Exception)

@@ -319,6 +319,65 @@ public sealed class McpCommandBusIntegrationTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    // REQ-PORTUNUS-CONTEXT-004：正文与结构化数据分别只保留一份，失败不被改写成成功。
+    [Fact]
+    public async Task DiscoveryRepliesKeepOneRepresentationAndPreserveBusData()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "SingleDiscoveryReply", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var registry = new TestRegistrar();
+            var bus = new TestCommandBus(registry);
+            var fail = false;
+            var cases = new (string Name, string Message, object Data, string ExpectedText, bool Structured)[]
+            {
+                ("diana.docs.catalog", "- norma  basic(7)", new { domains = new[] { "norma" } }, "- norma  basic(7)", false),
+                ("diana.docs.read", "已读取说明书，正文见 data.manual", new { manual = "## norma\n完整参数、默认值和示例😀" },
+                    "## norma\n完整参数、默认值和示例😀", false),
+                ("diana.relay.find", "匹配工具 1 个", new { total = 1, tools = new[] { new { Name = "norma_basic_fit",
+                    InputSchema = new { type = "object", properties = new { fit = new { type = "string", description = "配合主键" } } } } }, more = Array.Empty<string>() },
+                    "匹配工具 1 个", true),
+                ("diana.context.top", "排行见 data.tools", new { tools = new[] { new { name = "norma_basic_fit", bytes = 2939 } },
+                    modules = new[] { new { module = "Norma", bytes = 68076 } } }, "排行见 data.tools", true),
+            };
+            foreach (var item in cases)
+                registry.Register(new CommandDescriptor
+                {
+                    Name = item.Name, Summary = "发现测试", Readonly = true,
+                    Handler = CommandDescriptor.Sync(_ => fail ? CommandResult.Fail("目录暂不可用") : CommandResult.Ok(item.Message, item.Data)),
+                });
+            var settings = new MemorySettings();
+            settings.Set(McpSettingKeys.Policy, "standard");
+            using var gateway = new McpGateway(() => bus, new TestCatalog(registry), settings, new NullLog(),
+                new NullAudit(), new PromptGovernanceStore(root, new NullLog()), new HostIdentity("test", "1"));
+            Assert.True(gateway.Start(FreePort()).Success);
+            using var client = CreateClient(gateway.Port);
+            var id = 1;
+            foreach (var item in cases)
+            {
+                using var response = await PostRpcAsync(client, id++, "tools/call", new { name = item.Name.Replace('.', '_'), arguments = new { } });
+                var result = response.RootElement.GetProperty("result");
+                Assert.False(result.GetProperty("isError").GetBoolean());
+                Assert.Equal(item.ExpectedText, Assert.Single(result.GetProperty("content").EnumerateArray()).GetProperty("text").GetString());
+                Assert.Equal(item.Structured, result.TryGetProperty("structuredContent", out var structured));
+                if (item.Structured)
+                    Assert.Equal(JsonSerializer.Serialize(item.Data), structured.GetProperty("data").GetRawText());
+                Assert.Same(item.Data, (await bus.InvokeAsync(item.Name, "module:test")).Data);
+            }
+            fail = true;
+            foreach (var item in cases)
+            {
+                using var response = await PostRpcAsync(client, id++, "tools/call", new { name = item.Name.Replace('.', '_'), arguments = new { } });
+                var result = response.RootElement.GetProperty("result");
+                Assert.True(result.GetProperty("isError").GetBoolean());
+                Assert.Equal("目录暂不可用", Assert.Single(result.GetProperty("content").EnumerateArray()).GetProperty("text").GetString());
+                Assert.False(result.TryGetProperty("structuredContent", out _));
+            }
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     private static void RegisterModuleProbe(
         TestRegistrar registry,
         TestCatalog catalog,
