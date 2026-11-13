@@ -998,13 +998,20 @@ public sealed partial class McpGateway : IDisposable
             else
                 result = CommandResult.Ok("完成", result.Data);
         }
+        if (result.Success && result.Data != null && tool.CommandName.Equals("strenua.quick.list", StringComparison.OrdinalIgnoreCase))
+        {
+            var compact = CompactTaskReplies.QuickList(JsonSerializer.SerializeToElement(result.Data, DataJson));
+            if (compact != null) result = CommandResult.Ok(compact);
+        }
         // REQ-PORTUNUS-CONTEXT-004：说明书正文是 manual；Message 只是读取状态。
         if (result.Success && tool.CommandName.Equals("diana.docs.read", StringComparison.OrdinalIgnoreCase))
         {
             var data = JsonSerializer.SerializeToElement(result.Data, DataJson);
             result = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("manual", out var manual)
                 && manual.ValueKind == JsonValueKind.String
-                ? CommandResult.Ok(manual.GetString()!)
+                ? CommandResult.Ok(CompactTaskReplies.DianaOverviewRequested(arguments)
+                    ? CompactTaskReplies.DianaOverview(manual.GetString()!) ?? manual.GetString()!
+                    : manual.GetString()!)
                 : CommandResult.Fail("指令说明书缺少 manual 正文");
         }
         // REQ-PORTUNUS-CONTEXT-003：中继目录只给名称，省去简介与整份 Data 的重复副本。

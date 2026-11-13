@@ -330,6 +330,7 @@ public sealed class McpCommandBusIntegrationTests
             var registry = new TestRegistrar();
             var bus = new TestCommandBus(registry);
             var fail = false;
+            const string dianaManual = "## diana.kit\n\n### diana.kit.guid  [HistoryDiana · 只读]\n生成唯一标识😀\n示例：diana.kit.guid";
             var cases = new (string Name, string Message, object Data, string ExpectedText, bool Structured)[]
             {
                 ("janus.proj.metas", "完整元目录", new[] { new { MetaName = "z-示例" } }, "完整元目录", false),
@@ -339,7 +340,7 @@ public sealed class McpCommandBusIntegrationTests
                 ("vulcan.host.info", "重复路径", new { version = "8", libraryRoot = "library" }, "完成", true),
                 ("aurora.component.list", "重复组件说明", new[] { new { Name = "table", Layer = "page", Summary = "完整说明😀" } }, "完成", true),
                 ("aurora.scene.list", "重复场景列表", new[] { new { id = "scene", title = "场景", source = "module", active = true, hidden = false, uses = 2 } }, "完成", true),
-                ("strenua.quick.list", "重复状态", new[] { new { id = "probe", state = "就绪", result = "多行\n结果😀" } }, "完成", true),
+                ("strenua.quick.list", "重复状态", new[] { new { id = "probe", title = "孔标注", @class = "孔", state = "就绪", result = "", time = "" } }, "快捷指令：1 项；类别：孔；状态：就绪\n| 编号 | 名称 |\n| --- | --- |\n| probe | 孔标注 |", false),
                 ("vulcan.command.show", "重复详情", new { command = new { commandName = "probe.read", parameters = new[] { "arg" }, annotations = new { ui = "page" } }, parameters = new[] { "arg" }, annotations = new { ui = "page" } }, "完成", true),
                 ("norma.formula.list", "共2条", new[] {
                     new { id = "formula.list", command = "norma.formula.list", title = "测试|目录😀", topic = "工具", source = "完整出处和长公式" },
@@ -350,8 +351,7 @@ public sealed class McpCommandBusIntegrationTests
                 ("sample.string.read", "完整文本😀", "完整文本😀", "完成，数据见 structuredContent.data", true),
                 ("sample.json.read", "{ \"count\": 64 }", new { count = 64 }, "完成，数据见 structuredContent.data", true),
                 ("diana.docs.catalog", "- norma  basic(7)", new { domains = new[] { "norma" } }, "- norma  basic(7)", false),
-                ("diana.docs.read", "已读取说明书，正文见 data.manual", new { manual = "## norma\n完整参数、默认值和示例😀" },
-                    "## norma\n完整参数、默认值和示例😀", false),
+                ("diana.docs.read", "已读取说明书，正文见 data.manual", new { manual = dianaManual }, dianaManual, false),
                 ("diana.relay.find", "匹配工具 1 个", new { total = 1, tools = new[] { new { Name = "norma_basic_fit",
                     InputSchema = new { type = "object", properties = new { fit = new { type = "string", description = "配合主键" } } } } }, more = Array.Empty<string>() },
                     "匹配工具 1 个", true),
@@ -362,6 +362,9 @@ public sealed class McpCommandBusIntegrationTests
                 registry.Register(new CommandDescriptor
                 {
                     Name = item.Name, Summary = "发现测试", Readonly = true,
+                    Parameters = item.Name == "diana.docs.read"
+                        ? new[] { "domain", "class", "command" }.Select(name => new ParameterSpec { Name = name, Description = name }).ToList()
+                        : [],
                     Handler = CommandDescriptor.Sync(_ => fail ? CommandResult.Fail("目录暂不可用") : CommandResult.Ok(item.Message, item.Data)),
                 });
             var settings = new MemorySettings();
@@ -383,6 +386,26 @@ public sealed class McpCommandBusIntegrationTests
                         ? JsonSerializer.SerializeToElement(item.Data).GetProperty("command").GetRawText()
                         : JsonSerializer.Serialize(item.Data), structured.GetProperty("data").GetRawText());
                 Assert.Same(item.Data, (await bus.InvokeAsync(item.Name, "module:test")).Data);
+            }
+            foreach (var scope in new[] {
+                new { domain = "diana", @class = "", command = "" },
+                new { domain = "DIANA", @class = "kit", command = "" },
+                new { domain = "diana", @class = "", command = "diana.kit.guid" },
+                new { domain = "janus", @class = "", command = "" }
+            })
+            {
+                using var response = await PostRpcAsync(client, id++, "tools/call", new { name = "diana_docs_read", arguments = scope });
+                var result = response.RootElement.GetProperty("result");
+                var text = Assert.Single(result.GetProperty("content").EnumerateArray()).GetProperty("text").GetString();
+                Assert.False(result.GetProperty("isError").GetBoolean());
+                Assert.False(result.TryGetProperty("structuredContent", out _));
+                if (scope.domain == "diana" && scope.@class.Length == 0 && scope.command.Length == 0)
+                {
+                    Assert.Contains("指令速览", text);
+                    Assert.Contains("diana.kit.guid：生成唯一标识😀", text);
+                    Assert.DoesNotContain("示例：diana.kit.guid", text);
+                }
+                else Assert.Equal(dianaManual, text);
             }
             fail = true;
             foreach (var item in cases)
