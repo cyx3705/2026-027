@@ -938,6 +938,24 @@ public sealed partial class McpGateway : IDisposable
             || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)
             || tool.CommandName.Equals("diana.docs.catalog", StringComparison.OrdinalIgnoreCase)))
             result = CommandResult.Ok(result.Message);
+        // CLI 目录每行重复相同退出码约百字；保留完整人读表，仅把共用退出码附一次。
+        if (result.Success && tool.CommandName.Equals("vulcan.cli.list", StringComparison.OrdinalIgnoreCase))
+        {
+            var rows = JsonSerializer.SerializeToElement(result.Data, DataJson);
+            var fields = new[] { "name", "mode", "sideEffect", "exitCodes" };
+            if (rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0
+                && rows.EnumerateArray().All(row => row.ValueKind == JsonValueKind.Object
+                    && row.EnumerateObject().Count() == fields.Length
+                    && fields.All(key => row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String)))
+            {
+                var codes = rows.EnumerateArray().Select(row => row.GetProperty("exitCodes").GetString()).Distinct().ToArray();
+                if (codes.Length == 1)
+                {
+                    var lines = rows.EnumerateArray().Select(row => $"{row.GetProperty("name").GetString()} [{row.GetProperty("mode").GetString()}/{row.GetProperty("sideEffect").GetString()}]");
+                    result = CommandResult.Ok($"CLI 白名单: {rows.GetArrayLength()} 条\n" + string.Join("\n", lines) + "\n退出码: " + codes[0]);
+                }
+            }
+        }
         // REQ-PORTUNUS-CONTEXT-006：这些正文是 Data 的完整列表/说明，不再重述一遍。
         if (result.Success && result.Data != null && new[]
             { "vulcan.command.show", "vulcan.cli.list", "vulcan.cli.show", "vulcan.host.info", "strenua.quick.list" }

@@ -334,7 +334,7 @@ public sealed class McpCommandBusIntegrationTests
             {
                 ("janus.proj.metas", "完整元目录", new[] { new { MetaName = "z-示例" } }, "完整元目录", false),
                 ("janus.proj.tree", "完整继承树", new { BranchName = "root", Children = new[] { "child" } }, "完整继承树", false),
-                ("vulcan.cli.list", "重复目录", new[] { new { name = "probe.read", mode = "offline", approval = "none" } }, "完成", true),
+                ("vulcan.cli.list", "重复目录", new[] { new { name = "probe.read", mode = "offline", sideEffect = "read", exitCodes = "0=success" }, new { name = "probe.write", mode = "runtime", sideEffect = "write", exitCodes = "0=success" } }, "CLI 白名单: 2 条\nprobe.read [offline/read]\nprobe.write [runtime/write]\n退出码: 0=success", false),
                 ("vulcan.cli.show", "重复说明", new { name = "probe.read", parameters = new[] { "arg" } }, "完成", true),
                 ("vulcan.host.info", "重复路径", new { version = "8", libraryRoot = "library" }, "完成", true),
                 ("strenua.quick.list", "重复状态", new[] { new { id = "probe", state = "就绪", result = "多行\n结果😀" } }, "完成", true),
