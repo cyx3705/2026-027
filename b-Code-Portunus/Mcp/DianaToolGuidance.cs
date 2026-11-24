@@ -43,26 +43,5 @@ internal sealed class DianaToolGuidance
                     property["description"] = text;
         return tool with { Description = description, InputSchema = schema, Customized = true };
     }
-    internal void Prepend(string command, JsonObject payload)
-    {
-        // Inner tools/call already projected its own notes. Never append the target notes again at relay boundary.
-        if (command.Equals("diana.relay.call", StringComparison.OrdinalIgnoreCase)) return;
-        var sections = new List<string>();
-        foreach (var scope in Scopes(command))
-            if (_entries[scope] is JsonObject entry && entry["notes"] is JsonArray notes && notes.Count > 0)
-            {
-                var lines = notes.OfType<JsonObject>().Select(n => Text(n, "text")).Where(t => !string.IsNullOrWhiteSpace(t)).Take(6).ToList();
-                if (lines.Count > 0) sections.Add("【工具笔记·" + scope + "】\n" + string.Join("\n", lines));
-            }
-        if (sections.Count > 0 && payload["content"] is JsonArray content)
-            content.Insert(0, new JsonObject { ["type"] = "text", ["text"] = string.Join("\n", sections) });
-    }
     private static string? Text(JsonObject data, string key) => data[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-    private static IEnumerable<string> Scopes(string command)
-    {
-        yield return "*";
-        var parts = command.ToLowerInvariant().Split('.');
-        for (var i = 1; i < parts.Length; i++) yield return string.Join(".", parts.Take(i)) + ".*";
-        yield return command.ToLowerInvariant();
-    }
 }

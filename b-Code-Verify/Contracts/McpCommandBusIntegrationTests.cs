@@ -458,10 +458,8 @@ public sealed class McpCommandBusIntegrationTests
             {
                 var result = call.RootElement.GetProperty("result");
                 var blocks = result.GetProperty("content").EnumerateArray().ToList();
-                Assert.Equal(2, blocks.Count);
-                Assert.Equal(1, blocks.Count(b => b.GetProperty("text").GetString()!.Contains("class note")));
-                Assert.Contains("tool note", blocks[0].GetProperty("text").GetString());
-                Assert.Equal("original result", blocks[1].GetProperty("text").GetString());
+                Assert.Single(blocks);
+                Assert.Equal("original result", blocks[0].GetProperty("text").GetString());
                 Assert.Equal(42, result.GetProperty("structuredContent").GetProperty("data").GetProperty("answer").GetInt32());
             }
             Assert.Same(payload, (await bus.InvokeAsync("probe.echo someText=a", "test")).Data);
@@ -470,7 +468,7 @@ public sealed class McpCommandBusIntegrationTests
             {
                 var result = call.RootElement.GetProperty("result");
                 Assert.True(result.GetProperty("isError").GetBoolean());
-                Assert.Equal("original failure", result.GetProperty("content")[1].GetProperty("text").GetString());
+                Assert.Equal("original failure", result.GetProperty("content")[0].GetProperty("text").GetString());
             }
             enabled = false;
             using var reset = await PostRpcAsync(client, 4, "tools/list", new { });

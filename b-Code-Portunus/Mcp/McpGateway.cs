@@ -1116,7 +1116,6 @@ public sealed partial class McpGateway : IDisposable
             payload["structuredContent"] = new JsonObject { ["data"] = structuredData };
         }
 
-        DianaToolGuidance.Read(bus).Prepend(tool.CommandName, payload);
         return RpcResult(id, payload);
 
         static string Note(string? note, string outcome)
