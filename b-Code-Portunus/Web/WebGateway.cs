@@ -1,4 +1,5 @@
-﻿using System.Net;
+using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using HistoryVulcan.Core.Commands;
@@ -267,6 +268,7 @@ internal sealed partial class WebGateway : IDisposable
 
                 // 3.13.0 起唯一能到达这里的会话是同机前端 Shell（见 Authenticate），
                 // 它天然持有 admin。原先按 scope 逐条判断只读性的 CanExecute 因此退役。
+                using var browser = TrackAuroraBrowser(context.Request);
                 var result = await bus.ExecuteAsync(
                     request.Text,
                     SessionSource(session),
@@ -302,6 +304,19 @@ internal sealed partial class WebGateway : IDisposable
     /// 无条件拒绝它——一道从来没有人通过的门。那不是纵深防御，只是把"未实现"
     /// 写成了"已拒绝"的样子。种类枚举里的 Web 一并退役。
     /// </summary>
+    private static Activity? TrackAuroraBrowser(HttpListenerRequest request)
+    {
+        // Called only after the authenticated loopback gateway has accepted the request.
+        // Custom properties stay in-process and are not added to tracing headers.
+        var token = request.Headers["X-HistoryVulcan-Aurora-Session"];
+        if (request.Headers["X-Client-Name"] != "AuroraWeb" || token is not { Length: 64 }
+            || !token.All(char.IsAsciiHexDigit))
+            return null;
+        var activity = new Activity("HistoryPortunus.AuroraCommand").Start();
+        activity.SetCustomProperty("OneHistory.Aurora.BrowserSession", token);
+        return activity;
+    }
+
     private ClientSession CreateSession(HttpListenerRequest request)
     {
         const ClientKind kind = ClientKind.Shell;

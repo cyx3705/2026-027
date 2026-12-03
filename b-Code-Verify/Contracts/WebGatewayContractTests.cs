@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
@@ -156,6 +156,43 @@ public sealed class WebGatewayContractTests
 
             Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task BrowserTokenStaysInTheAuthenticatedCommandScope()
+    {
+        var registry = new TestRegistrar();
+        var recorded = new List<string?>();
+        registry.Register(new CommandDescriptor
+        {
+            Name = "browser.session",
+            Summary = "record session",
+            Handler = CommandDescriptor.Sync(_ =>
+            {
+                recorded.Add(System.Diagnostics.Activity.Current?.GetCustomProperty("OneHistory.Aurora.BrowserSession") as string);
+                return CommandResult.Ok("recorded");
+            }),
+        });
+        var bus = new TestCommandBus(registry);
+        using var gateway = new WebGateway(() => bus, new TestCatalog(bus.Registrar), Identity, new MemorySettings(), new MemoryLog());
+        Assert.True(gateway.Start(FreePort()).Success);
+        using var browser = NewClient(gateway.Port);
+        browser.DefaultRequestHeaders.Add("X-HistoryVulcan-Client", "Shell");
+        browser.DefaultRequestHeaders.Add("X-Client-Name", "AuroraWeb");
+        var session = new string('A', 64);
+        browser.DefaultRequestHeaders.Add("X-HistoryVulcan-Aurora-Session", session);
+        using var rejected = await PostCommandAsync(browser, "browser.session");
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+        Assert.Empty(recorded);
+        browser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", gateway.AccessToken);
+        using var accepted = await PostCommandAsync(browser, "browser.session");
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(session, Assert.Single(recorded));
+        browser.DefaultRequestHeaders.Remove("X-HistoryVulcan-Aurora-Session");
+        using var unbound = await PostCommandAsync(browser, "browser.session");
+        Assert.Equal(HttpStatusCode.OK, unbound.StatusCode);
+        Assert.Equal(2, recorded.Count);
+        Assert.Null(recorded[1]);
     }
 
     private static HttpClient NewClient(int port)
