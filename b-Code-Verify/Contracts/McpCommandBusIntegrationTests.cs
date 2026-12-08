@@ -350,7 +350,6 @@ public sealed class McpCommandBusIntegrationTests
                 ("sample.array.read", "数组", new[] { 1, 2, 3 }, "数组", true),
                 ("sample.string.read", "完整文本😀", "完整文本😀", "完成，数据见 structuredContent.data", true),
                 ("sample.json.read", "{ \"count\": 64 }", new { count = 64 }, "完成，数据见 structuredContent.data", true),
-                ("diana.docs.catalog", "- norma  basic(7)", new { domains = new[] { "norma" } }, "- norma  basic(7)", false),
                 ("diana.docs.read", "已读取说明书，正文见 data.manual", new { manual = dianaManual }, dianaManual, false),
                 ("diana.relay.find", "匹配工具 1 个", new { total = 1, tools = new[] { new { Name = "norma_basic_fit",
                     InputSchema = new { type = "object", properties = new { fit = new { type = "string", description = "配合主键" } } } } }, more = Array.Empty<string>() },
@@ -363,7 +362,7 @@ public sealed class McpCommandBusIntegrationTests
                 {
                     Name = item.Name, Summary = "发现测试", Readonly = true,
                     Parameters = item.Name == "diana.docs.read"
-                        ? new[] { "domain", "class", "command" }.Select(name => new ParameterSpec { Name = name, Description = name }).ToList()
+                        ? new[] { "command" }.Select(name => new ParameterSpec { Name = name, Description = name }).ToList()
                         : [],
                     Handler = CommandDescriptor.Sync(_ => fail ? CommandResult.Fail("目录暂不可用") : CommandResult.Ok(item.Message, item.Data)),
                 });
@@ -387,25 +386,14 @@ public sealed class McpCommandBusIntegrationTests
                         : JsonSerializer.Serialize(item.Data), structured.GetProperty("data").GetRawText());
                 Assert.Same(item.Data, (await bus.InvokeAsync(item.Name, "module:test")).Data);
             }
-            foreach (var scope in new[] {
-                new { domain = "diana", @class = "", command = "" },
-                new { domain = "DIANA", @class = "kit", command = "" },
-                new { domain = "diana", @class = "", command = "diana.kit.guid" },
-                new { domain = "janus", @class = "", command = "" }
-            })
             {
-                using var response = await PostRpcAsync(client, id++, "tools/call", new { name = "diana_docs_read", arguments = scope });
+                using var response = await PostRpcAsync(client, id++, "tools/call",
+                    new { name = "diana_docs_read", arguments = new { command = "diana.kit.guid" } });
                 var result = response.RootElement.GetProperty("result");
                 var text = Assert.Single(result.GetProperty("content").EnumerateArray()).GetProperty("text").GetString();
                 Assert.False(result.GetProperty("isError").GetBoolean());
                 Assert.False(result.TryGetProperty("structuredContent", out _));
-                if (scope.domain == "diana" && scope.@class.Length == 0 && scope.command.Length == 0)
-                {
-                    Assert.Contains("指令速览", text);
-                    Assert.Contains("diana.kit.guid：生成唯一标识😀", text);
-                    Assert.DoesNotContain("示例：diana.kit.guid", text);
-                }
-                else Assert.Equal(dianaManual, text);
+                Assert.Equal(dianaManual, text);
             }
             fail = true;
             foreach (var item in cases)

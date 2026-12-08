@@ -55,7 +55,7 @@ internal static class CompactCommandList
         }
         if (overview)
         {
-            var catalog = new StringBuilder("可见指令域（按 domain/class/filter 筛选查看短目录；完整用法见 diana.docs.read）：");
+            var catalog = new StringBuilder("可见指令域（按 domain/class/filter 筛选查看短目录；查参数用 diana.relay.find 或点名 diana.docs.read command=<指令>）：");
             foreach (var domain in visible.GroupBy(row => row.Name.Split('.')[0]).OrderBy(group => group.Key, StringComparer.Ordinal))
             {
                 catalog.Append("\n- ").Append(domain.Key).Append(" (").Append(domain.Count()).Append("): ");

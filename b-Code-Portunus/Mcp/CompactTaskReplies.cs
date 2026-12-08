@@ -33,38 +33,6 @@ internal static class CompactTaskReplies
         return text.ToString();
     }
 
-    internal static bool DianaOverviewRequested(JsonElement? arguments)
-    {
-        string Get(string key) => arguments is { ValueKind: JsonValueKind.Object } args
-            ? args.EnumerateObject().FirstOrDefault(p => p.Name.Equals(key, StringComparison.OrdinalIgnoreCase)).Value
-                is { ValueKind: JsonValueKind.String } value ? value.GetString()!.Trim() : ""
-            : "";
-        return Get("domain").Equals("diana", StringComparison.OrdinalIgnoreCase)
-            && Get("class").Length == 0 && Get("command").Length == 0;
-    }
-
-    internal static string? DianaOverview(string manual)
-    {
-        var lines = manual.Replace("\r", "").Split('\n');
-        var entries = new List<string>();
-        for (var i = 0; i < lines.Length; i++)
-        {
-            if (!lines[i].StartsWith("### ", StringComparison.Ordinal)) continue;
-            var header = lines[i][4..];
-            var split = header.IndexOf("  [", StringComparison.Ordinal);
-            if (split < 0 || !header.EndsWith(']')) return null;
-            var name = header[..split];
-            if (!name.StartsWith("diana.", StringComparison.Ordinal)) return null;
-            var flags = header[(split + 3)..^1].Split('·', StringSplitOptions.TrimEntries)
-                .Where(flag => flag is not "HistoryDiana" and not "只读").ToArray();
-            var summary = lines.Skip(i + 1).FirstOrDefault(line => !string.IsNullOrWhiteSpace(line));
-            if (summary == null || summary.StartsWith('#') || summary.StartsWith("- ", StringComparison.Ordinal)) return null;
-            entries.Add("- " + name + (flags.Length == 0 ? "" : " [" + string.Join("·", flags) + "]") + "：" + summary);
-        }
-        return entries.Count == 0 ? null : $"Diana 指令速览（{entries.Count} 条，未标注者只读）\n" + string.Join("\n", entries)
-            + "\n参数与示例：diana.docs.read command=<完整指令名>；按类全文：diana.docs.read domain=diana class=<类>。";
-    }
-
     private static string Cell(string value) => value.Replace("\\", "\\\\").Replace("|", "\\|")
         .Replace("\r\n", "<br>").Replace("\r", "<br>").Replace("\n", "<br>");
 }

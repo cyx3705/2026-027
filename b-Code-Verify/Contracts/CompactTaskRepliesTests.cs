@@ -33,23 +33,4 @@ public sealed class CompactTaskRepliesTests
         })));
         Assert.Null(CompactTaskReplies.QuickList(JsonSerializer.SerializeToElement(new { error = "bad shape" })));
     }
-
-    [Fact]
-    public void OverviewKeepsEveryCommandAndSafetyFlagsWhileDetailsRemainExplicit()
-    {
-        const string manual = "## diana.kit\n\n### diana.kit.guid  [HistoryDiana · 只读]\n生成GUID😀\n示例：diana.kit.guid\n\n### diana.z.write  [HistoryDiana · 写 · 执行前确认 · 远端隐藏]\n写入文件\n远端隐藏：内部\n- path（string，必填）：逻辑地址\n示例：diana.z.write path=x";
-        var text = CompactTaskReplies.DianaOverview(manual)!;
-        Assert.Contains("2 条", text);
-        Assert.Contains("diana.kit.guid：生成GUID😀", text);
-        Assert.Contains("diana.z.write [写·执行前确认·远端隐藏]", text);
-        Assert.DoesNotContain("- path（", text);
-        Assert.Contains("command=<完整指令名>", text);
-        Assert.Contains("class=<类>", text);
-        Assert.Null(CompactTaskReplies.DianaOverview("无法识别的正文"));
-        Assert.Null(CompactTaskReplies.DianaOverview("### diana.kit.guid\n格式缺少标记"));
-        Assert.True(CompactTaskReplies.DianaOverviewRequested(JsonSerializer.SerializeToElement(new { DOMAIN = " Diana ", @class = " " })));
-        Assert.False(CompactTaskReplies.DianaOverviewRequested(JsonSerializer.SerializeToElement(new { domain = "diana", @class = "kit" })));
-        Assert.False(CompactTaskReplies.DianaOverviewRequested(JsonSerializer.SerializeToElement(new { domain = "diana", command = "diana.kit.guid" })));
-        Assert.False(CompactTaskReplies.DianaOverviewRequested(JsonSerializer.SerializeToElement(new { domain = "janus" })));
-    }
 }

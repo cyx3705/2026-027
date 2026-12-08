@@ -963,8 +963,7 @@ public sealed partial class McpGateway : IDisposable
         if (result.Success && (tool.CommandName.Equals("janus.proj.list", StringComparison.OrdinalIgnoreCase)
             || tool.CommandName.Equals("janus.proj.metas", StringComparison.OrdinalIgnoreCase)
             || tool.CommandName.Equals("janus.proj.tree", StringComparison.OrdinalIgnoreCase)
-            || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)
-            || tool.CommandName.Equals("diana.docs.catalog", StringComparison.OrdinalIgnoreCase)))
+            || tool.CommandName.Equals("diana.map.find", StringComparison.OrdinalIgnoreCase)))
             result = CommandResult.Ok(result.Message);
         // CLI 目录每行重复相同退出码约百字；保留完整人读表，仅把共用退出码附一次。
         if (result.Success && tool.CommandName.Equals("vulcan.cli.list", StringComparison.OrdinalIgnoreCase))
@@ -1011,9 +1010,7 @@ public sealed partial class McpGateway : IDisposable
             var data = JsonSerializer.SerializeToElement(result.Data, DataJson);
             result = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("manual", out var manual)
                 && manual.ValueKind == JsonValueKind.String
-                ? CommandResult.Ok(CompactTaskReplies.DianaOverviewRequested(arguments)
-                    ? CompactTaskReplies.DianaOverview(manual.GetString()!) ?? manual.GetString()!
-                    : manual.GetString()!)
+                ? CommandResult.Ok(manual.GetString()!)
                 : CommandResult.Fail("指令说明书缺少 manual 正文");
         }
         // REQ-PORTUNUS-CONTEXT-003：中继目录只给名称，省去简介与整份 Data 的重复副本。
